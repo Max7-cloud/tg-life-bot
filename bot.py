@@ -1,40 +1,34 @@
->>> import asyncio
-... from telegram import (
-...     Update,
-...     InlineKeyboardButton,
-...     InlineKeyboardMarkup
-... )
-... from telegram.ext import (
-...     ApplicationBuilder,
-...     CommandHandler,
-...     CallbackQueryHandler,
-...     MessageHandler,
-...     ContextTypes,
-...     filters
-... )
-... 
-... TOKEN = 8432572520:AAHl-ku5udSYmQ4mvGt5aAnd1uYoW0GWvkQ
-... 
-... # ---------- Хранилища ----------
-... users = {}
-... tasks = {}
-... 
-... # ---------- Утилиты ----------
-... 
-... def life_grid(age, adjustment):
-...     total = 1200 + adjustment
-...     lived = min(age * 12, total)
-... 
-...     grid = ""
-...     for i in range(total):
-...         grid += "🟥" if i < lived else "⬜"
-...         if (i + 1) % 20 == 0:
-...             grid += "\n"
-...     return grid
-... 
-... # ---------- Старт ----------
-... 
-... async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+import os
+import asyncio
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import (
+    ApplicationBuilder,
+    CommandHandler,
+    CallbackQueryHandler,
+    MessageHandler,
+    ContextTypes,
+    filters
+)
+
+# Получаем токен из Environment Variable
+TOKEN = os.getenv("TOKEN")
+
+# ---------- Хранилища ----------
+users = {}
+
+# ---------- Утилиты ----------
+def life_grid(age, adjustment):
+    total = 1200 + adjustment
+    lived = min(age * 12, total)
+    grid = ""
+    for i in range(total):
+        grid += "🟥" if i < lived else "⬜"
+        if (i + 1) % 20 == 0:
+            grid += "\n"
+    return grid
+
+# ---------- Старт ----------
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     kb = [[InlineKeyboardButton("🟢 Стать лучше", callback_data="start_path")]]
     await update.message.reply_text(
         "🕯 Приветствую тебя, одинокий путник.\n\n"
@@ -44,7 +38,6 @@
     )
 
 # ---------- Онбординг ----------
-
 async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     user = query.from_user.id
@@ -52,16 +45,12 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if query.data == "start_path":
         users[user] = {"step": "age", "adjustment": 0}
-        await query.message.reply_text(
-            "Сколько тебе лет?\n"
-            "Напиши числом."
-        )
+        await query.message.reply_text("Сколько тебе лет? Напиши числом.")
 
     elif query.data == "mode_light":
         users[user]["mode"] = "light"
         await query.message.reply_text(
-            "Я не буду пугать.\n"
-            "Я буду помогать.\n\n"
+            "Я не буду пугать.\nЯ буду помогать.\n\n"
             "Хочешь аккуратно взглянуть на путь?",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("👀 Посмотреть аккуратно", callback_data="life_light")]
@@ -73,22 +62,17 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         grid = life_grid(users[user]["age"], users[user]["adjustment"])
         await query.message.reply_text(
             f"{grid}\n\n"
-            "Да...\n"
-            "Ты сбился с курса.\n"
-            "Но раз ты здесь — путь ещё есть."
+            "Да...\nТы сбился с курса.\nНо раз ты здесь — путь ещё есть."
         )
 
     elif query.data == "life_light":
         grid = life_grid(users[user]["age"], users[user]["adjustment"])
         await query.message.reply_text(
             f"{grid}\n\n"
-            "Пугает?\n"
-            "Я помогу вернуть часть квадратов.\n"
-            "Шаг за шагом."
+            "Пугает?\nЯ помогу вернуть часть квадратов.\nШаг за шагом."
         )
 
 # ---------- Сообщения ----------
-
 async def messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user.id
     text = update.message.text
@@ -115,7 +99,6 @@ async def messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text("Напиши возраст числом")
 
 # ---------- Привычки ----------
-
 async def habits(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     user = query.from_user.id
@@ -137,13 +120,11 @@ async def habits(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 # ---------- Напоминание ----------
-
 async def reminder(context: ContextTypes.DEFAULT_TYPE):
     for uid in users.keys():
         await context.bot.send_message(uid, "🫵")
 
 # ---------- MAIN ----------
-
 async def main():
     app = ApplicationBuilder().token(TOKEN).build()
 
