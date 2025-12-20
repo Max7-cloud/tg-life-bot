@@ -1,141 +1,105 @@
-import os
 import asyncio
+from datetime import datetime
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import (
-    ApplicationBuilder,
-    CommandHandler,
-    CallbackQueryHandler,
-    MessageHandler,
-    ContextTypes,
-    filters
-)
+from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandler, ContextTypes, MessageHandler, filters
 
-# Получаем токен из Environment Variable
-TOKEN = os.getenv("TOKEN")
+TOKEN = 8432572520:AAHl-ku5udSYmQ4mvGt5aAnd1uYoW0GWvkQ
 
-# ---------- Хранилища ----------
-users = {}
+user_data = {}  # Хранение данных по пользователю (возраст, привычки, режим)
 
-# ---------- Утилиты ----------
-def life_grid(age, adjustment):
-    total = 1200 + adjustment
-    lived = min(age * 12, total)
-    grid = ""
-    for i in range(total):
-        grid += "🟥" if i < lived else "⬜"
-        if (i + 1) % 20 == 0:
-            grid += "\n"
-    return grid
+# ===== Функция генерации квадратиков =====
+def get_life_squares(age, bad_habits=[]):
+    total_months = 100*12
+    lived = age*12
+    lost = sum([12 for _ in bad_habits])  # 1 год = 12 месяцев за привычку
+    lived -= lost
+    lived = max(0, lived)
+    squares = "⬛"*lived + "⬜"*(total_months-lived)
+    return squares
 
-# ---------- Старт ----------
+# ===== /start =====
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    kb = [[InlineKeyboardButton("🟢 Стать лучше", callback_data="start_path")]]
+    chat_id = update.effective_chat.id
+    user_data[chat_id] = {"age": None, "bad_habits": [], "mode": None}
+
+    keyboard = [[InlineKeyboardButton("🟢 Стать лучше", callback_data='improve')]]
+    reply_markup = InlineKeyboardMarkup(keyboard)
     await update.message.reply_text(
         "🕯 Приветствую тебя, одинокий путник.\n\n"
-        "Ты здесь не случайно.\n"
-        "Что-то внутри требует изменений.",
-        reply_markup=InlineKeyboardMarkup(kb)
+        "Ты здесь не случайно.\nКаждый день — это шаг.\nКаково твоё желание?", 
+        reply_markup=reply_markup
     )
 
-# ---------- Онбординг ----------
-async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
+# ===== Обработка кнопок =====
+async def button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    user = query.from_user.id
+    chat_id = query.message.chat.id
     await query.answer()
 
-    if query.data == "start_path":
-        users[user] = {"step": "age", "adjustment": 0}
-        await query.message.reply_text("Сколько тебе лет? Напиши числом.")
+    data = query.data
+    if data == 'improve':
+        keyboard = [[InlineKeyboardButton("Продолжить", callback_data='ask_age')]]
+        await query.edit_message_text("Сколько тебе лет?\nНапиши числом.", reply_markup=InlineKeyboardMarkup(keyboard))
+    elif data == 'ask_age':
+        await query.edit_message_text("Теперь расскажи о своих вредных привычках.\nВыбери все подходящие кнопки ниже:")
+        keyboard = [
+            [InlineKeyboardButton("🚬 Курю", callback_data='habit_smoke')],
+            [InlineKeyboardButton("🍺 Алкоголь", callback_data='habit_alcohol')],
+            [InlineKeyboardButton("😴 Недосып", callback_data='habit_sleep')],
+            [InlineKeyboardButton("❌ Ничего", callback_data='habit_none')],
+        ]
+        await query.message.reply_text("Нажми кнопки:", reply_markup=InlineKeyboardMarkup(keyboard))
+    elif data.startswith('habit_'):
+        habit = data.split('_')[1]
+        if habit == "none":
+            user_data[chat_id]['bad_habits'] = []
+        else:
+            if habit not in user_data[chat_id]['bad_habits']:
+                user_data[chat_id]['bad_habits'].append(habit)
+        keyboard = [
+            [InlineKeyboardButton("🌱 Лайт", callback_data='mode_light')],
+            [InlineKeyboardButton("⚔️ Жёсткий", callback_data='mode_hard')]
+        ]
+        await query.message.reply_text("Выбери режим:", reply_markup=InlineKeyboardMarkup(keyboard))
+    elif data == 'mode_light':
+        user_data[chat_id]['mode'] = 'light'
+        age = user_data[chat_id]['age'] or 25
+        squares = get_life_squares(age, user_data[chat_id]['bad_habits'])
+        await query.message.reply_text(f"Лайт режим активирован.\n\nВот твои квадратики:\n{squares}\nНе бойся, мы всё вернём!")
+    elif data == 'mode_hard':
+        user_data[chat_id]['mode'] = 'hard'
+        age = user_data[chat_id]['age'] or 25
+        squares = get_life_squares(age, user_data[chat_id]['bad_habits'])
+        await query.message.reply_text(f"Жёсткий режим активирован.\n\nВот твои квадратики:\n{squares}\nДааа, вот это сбился с курса. Время перестроиться!")
 
-    elif query.data == "mode_light":
-        users[user]["mode"] = "light"
-        await query.message.reply_text(
-            "Я не буду пугать.\nЯ буду помогать.\n\n"
-            "Хочешь аккуратно взглянуть на путь?",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("👀 Посмотреть аккуратно", callback_data="life_light")]
-            ])
-        )
-
-    elif query.data == "mode_hard":
-        users[user]["mode"] = "hard"
-        grid = life_grid(users[user]["age"], users[user]["adjustment"])
-        await query.message.reply_text(
-            f"{grid}\n\n"
-            "Да...\nТы сбился с курса.\nНо раз ты здесь — путь ещё есть."
-        )
-
-    elif query.data == "life_light":
-        grid = life_grid(users[user]["age"], users[user]["adjustment"])
-        await query.message.reply_text(
-            f"{grid}\n\n"
-            "Пугает?\nЯ помогу вернуть часть квадратов.\nШаг за шагом."
-        )
-
-# ---------- Сообщения ----------
-async def messages(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user = update.effective_user.id
+# ===== Получение возраста =====
+async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.effective_chat.id
     text = update.message.text
+    if chat_id in user_data and user_data[chat_id]['age'] is None:
+        if text.isdigit() and 0 < int(text) < 120:
+            user_data[chat_id]['age'] = int(text)
+            await update.message.reply_text(f"Отлично! Твой возраст {text} лет.")
+        else:
+            await update.message.reply_text("Пожалуйста, введи число от 1 до 120.")
 
-    if user not in users:
-        return
+# ===== Напоминания каждые 2 часа, тихие часы 22:00-7:00 =====
+async def reminders(context: ContextTypes.DEFAULT_TYPE):
+    now = datetime.now()
+    if 7 <= now.hour < 22:
+        for chat_id, data in user_data.items():
+            await context.bot.send_message(chat_id, "🫵 Эй, не забудь проверить свои квадратики!")
 
-    if users[user]["step"] == "age":
-        try:
-            age = int(text)
-            users[user]["age"] = age
-            users[user]["step"] = "habits"
-
-            kb = [
-                [InlineKeyboardButton("🚬 Курю", callback_data="smoke_on")],
-                [InlineKeyboardButton("❌ Ничего", callback_data="smoke_off")]
-            ]
-
-            await update.message.reply_text(
-                "Что из этого сейчас с тобой?",
-                reply_markup=InlineKeyboardMarkup(kb)
-            )
-        except:
-            await update.message.reply_text("Напиши возраст числом")
-
-# ---------- Привычки ----------
-async def habits(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    user = query.from_user.id
-    await query.answer()
-
-    if query.data == "smoke_on":
-        users[user]["adjustment"] -= 60
-
-    users[user]["step"] = "mode"
-
-    kb = [
-        [InlineKeyboardButton("🟢 Лайт", callback_data="mode_light")],
-        [InlineKeyboardButton("🔴 Жёсткий", callback_data="mode_hard")]
-    ]
-
-    await query.message.reply_text(
-        "Выбери, как идти дальше:",
-        reply_markup=InlineKeyboardMarkup(kb)
-    )
-
-# ---------- Напоминание ----------
-async def reminder(context: ContextTypes.DEFAULT_TYPE):
-    for uid in users.keys():
-        await context.bot.send_message(uid, "🫵")
-
-# ---------- MAIN ----------
-async def main():
+# ===== Запуск =====
+if __name__ == '__main__':
     app = ApplicationBuilder().token(TOKEN).build()
 
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(CallbackQueryHandler(buttons))
-    app.add_handler(CallbackQueryHandler(habits, pattern="smoke_"))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, messages))
+    app.add_handler(CallbackQueryHandler(button))
+    app.add_handler(MessageHandler(filters.TEXT & (~filters.COMMAND), handle_message))
 
-    app.job_queue.run_repeating(reminder, interval=7200, first=60)
+    # Напоминания каждые 2 часа
+    job_queue = app.job_queue
+    job_queue.run_repeating(reminders, interval=7200, first=10)  # 7200 секунд = 2 часа
 
-    await app.run_polling()
-
-if __name__ == "__main__":
-    asyncio.run(main())
+    app.run_polling()
